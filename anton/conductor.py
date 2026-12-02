@@ -32,6 +32,7 @@ OUTAGE_RE = re.compile(r": (?:429|5\d\d) |rate limit", re.I)
 MAX_PASSES = 50  # actions of one flow run in order: one pass per action, or a start would take several ticks
 BASE_DELAY = 60
 LIMIT_DELAY = 300  # a daily limit or a full queue is waiting, not failing
+NOTICE_REASON = 300  # characters of a blocked reason in a chat message
 Ports = Callable[[RepoConfig], tuple[TrackerAdapter, CodeHostAdapter]]
 
 
@@ -66,9 +67,10 @@ def brief_of(task: Task) -> str:
 class Conductor:
     def __init__(self, db: FlowDb, queue: Queue, service: Service, settings: Settings, ports: Ports,
                  policy: Callable[[RepoConfig], Policy], clock: Callable[[], float] = time.time,
-                 log: Callable[[str], None] = lambda text: print(text, flush=True)):
+                 log: Callable[[str], None] = lambda text: print(text, flush=True),
+                 notify: Callable[[str], None] | None = None):
         self.db, self.queue, self.service, self.settings = db, queue, service, settings
-        self.ports, self.policy, self.clock, self.log = ports, policy, clock, log
+        self.ports, self.policy, self.clock, self.log, self.notify = ports, policy, clock, log, notify
         self._prepared: set[str] = set()
         self._ignored: set[tuple[str, str]] = set()
 
@@ -359,4 +361,40 @@ class Conductor:
                 text = self.outbound(flow, text, "a status comment")
             except Refused as e:
                 text = f"The reason was withheld: {e}. Run `anton flow show {flow.id}`."
+        self.tell(flow, action)
         tracker.report(flow.key, action.payload["state"], text, action.marker)
+
+    def notice(self, flow: Flow, action: Pending) -> str | None:
+        """The chat message for a report the owner has to act on or should know about; None for the others. Issue,
+        repo and link are the conductor's own; the only model text, a blocked reason, passes `outbound` first."""
+        state = action.payload.get("state")
+        where = f"{flow.repo}#{flow.key}"
+        link = f" https://github.com/{flow.repo}/pull/{int(flow.pr)}" if flow.pr else ""
+        if state == "awaiting-plan-review":
+            return f"Plan ready for review: {where}{link}\nRequest changes to revise, Ready for review to start."
+        if state == "pr":
+            return f"Ready to merge: {where}{link}"
+        if state == "done":
+            return f"Flow done: {where}{link}"
+        if state == "cancelled":
+            return f"Flow cancelled: {where}{link}"
+        if state != "blocked":
+            return None
+        reason = (action.payload.get("text") or "").removeprefix("Blocked: ").strip()
+        try:
+            reason = safe(self.outbound(flow, reason, "a chat message"), NOTICE_REASON) if reason else "no reason given"
+        except Refused:
+            reason = "reason withheld"
+        return f"Flow blocked: {where}: {reason}{link}"
+
+    def tell(self, flow: Flow, action: Pending) -> None:
+        """At most one message per report action, replays included. A failed send is logged, never retried, and
+        never stops the report: the chat is a convenience, GitHub is the record."""
+        if self.notify is None:
+            return
+        try:
+            text = self.notice(flow, action)
+            if text and self.db.claim_notice(action.marker):
+                self.notify(text)
+        except Exception as e:
+            self.log(f"flow {flow.id}: chat message failed: {type(e).__name__}: {safe(e, 200)}")

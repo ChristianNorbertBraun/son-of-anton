@@ -99,6 +99,13 @@ class TelegramNotifier:
         except OSError:
             return None
 
+    def message(self, text: str) -> None:
+        """One plain message to the configured chat; nothing without the two files. Raises if the send fails, with a
+        message that holds no token."""
+        creds = self._creds()
+        if creds and creds[0] and creds[1]:
+            self.send(creds[0], creds[1], text)
+
     def __call__(self, event: str, row: JobRow) -> None:
         creds, text = self._creds(), format_event(event, row)
         if creds and creds[0] and creds[1] and text:
