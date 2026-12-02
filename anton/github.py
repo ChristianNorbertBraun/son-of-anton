@@ -134,10 +134,11 @@ class GitHub:
         self._call("POST", f"/issues/{int(number)}/comments", {"body": body})
 
     def ensure_label(self, name: str, color: str) -> None:
+        token = self._read_token()  # outside the try: a token that cannot be minted is a failure, never "exists"
         try:
-            self._call("POST", "/labels", {"name": name, "color": color})
+            self._api("POST", f"/repos/{self.repo.slug}/labels", token, {"name": name, "color": color})
         except RuntimeError as e:
-            if " 422 " not in str(e):  # 422 = label already exists
+            if " 422 " not in str(e) or "already_exists" not in str(e):  # only GitHub's "label already exists"
                 raise
 
     def ensure_labels(self, trigger: str) -> None:
