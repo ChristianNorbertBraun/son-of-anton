@@ -80,7 +80,8 @@ class FakeGitHub:
 
     def create_label(self, query, body):
         if body["name"] in self.labels:
-            raise RuntimeError("GitHub API POST /labels: 422 b'already exists'")
+            raise RuntimeError("GitHub API POST /labels: 422 b'{\"message\":\"Validation Failed\",\"errors\":"
+                               "[{\"resource\":\"Label\",\"code\":\"already_exists\",\"field\":\"name\"}]}'")
         self.labels.add(body["name"])
         return {}
 

@@ -229,6 +229,23 @@ class GitHubClientTests(unittest.TestCase):
         self.gh.ensure_labels("anton")
         self.assertEqual(self.calls, ["anton", "anton:queued", "anton:running", "anton:pr", "anton:patch", "anton:failed"])
 
+    def test_ensure_labels_raises_when_the_token_cannot_be_minted(self):
+        def mint(*args):
+            raise RuntimeError("GitHub API POST /app/installations/7/access_tokens: 422 b'{\"message\":\"There is at "
+                               "least one repository that does not exist or is not accessible to the parent "
+                               "installation.\"}'")
+
+        self.gh._mint = mint
+        with self.assertRaises(RuntimeError):
+            self.gh.ensure_labels("anton")
+        self.assertEqual(self.calls, [])
+
+    def test_ensure_labels_raises_on_any_other_422(self):
+        self.gh._api = lambda *a, **k: (_ for _ in ()).throw(
+            RuntimeError("GitHub API POST x: 422 b'{\"errors\":[{\"code\":\"invalid\",\"field\":\"color\"}]}'"))
+        with self.assertRaises(RuntimeError):
+            self.gh.ensure_labels("anton")
+
 
 class ReporterTests(unittest.TestCase):
     def setUp(self):

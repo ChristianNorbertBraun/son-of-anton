@@ -1,9 +1,12 @@
 import threading
 import unittest
 from dataclasses import replace
+from pathlib import Path
 from unittest import mock
 
 from anton import config, flow as F, runner, steps
+from anton.adapters.github import GitHubTracker
+from anton.github import GitHub
 from anton.conductor import MAX_TRIES, READY_AGAIN, STALL_MARGIN, brief_of
 from anton.config import ConfigError
 from anton.models import Outcome
@@ -11,6 +14,7 @@ from anton.pool import Pool
 from anton.ports import AdapterError, PrRef as F_PrRef, Task
 from anton.queue import LimitError
 from anton.steps import STEP_SECONDS
+from fake_github import FakeGitHub
 from flow_rig import CLEAN, OWNER, FakeClaude, Rig, write
 
 
@@ -699,6 +703,30 @@ class EffectTests(Rig):
         with mock.patch.object(self.tracker, "get", side_effect=get):
             self.settle(ByPrompt(), rounds=6)
         self.assertEqual({f.key: f.state for f in self.db.recent()}["8"], "awaiting-gate:merge")
+
+
+class LabelSetupTests(Rig):
+    def test_labels_are_set_up_once_the_app_can_reach_the_repo(self):
+        fake, reachable = FakeGitHub(), [False]
+
+        def mint(*args):
+            if not reachable[0]:
+                raise RuntimeError("GitHub API POST /app/installations/1/access_tokens: 422 b'{\"message\":\"There is "
+                                   "at least one repository that does not exist or is not accessible to the parent "
+                                   "installation.\"}'")
+            return fake.mint(*args)
+
+        gh = GitHub(1, Path("/nonexistent"), mock.Mock(slug=fake.slug, installation_id=1), api=fake.api, mint=mint)
+        self.tracker = GitHubTracker(gh, fake.bot)
+        self.conductor = self.new_conductor()
+        with self.assertRaises(RuntimeError):
+            self.conductor.start_ready(self.repo)
+        self.assertNotIn(self.repo.slug, self.conductor._prepared)
+        self.assertEqual(fake.labels, set())
+        reachable[0] = True
+        self.conductor.tick()
+        self.assertIn(self.repo.slug, self.conductor._prepared)
+        self.assertIn("flow:quick", fake.labels)
 
 
 class CommandTests(Rig):
