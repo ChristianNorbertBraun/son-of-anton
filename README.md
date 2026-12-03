@@ -63,7 +63,7 @@ If `~/.config/son-of-anton/bridge-token` exists (one token file per chat client,
 - `anton_status`, `anton_cancel`, `anton_list_repos`.
 - **Self-update**: `anton_update_check` (read-only) and `anton_update_apply` (only when you ask for it).
 
-They use the same submit path as everything else, plus smaller per-client quotas (`bridge_daily_limit` jobs, `bridge_write_limit` GitHub writes, `bridge_ask_limit` questions), because a chat agent can be prompt-injected. Put `telegram-token` and `telegram-chat` next to it to get a message when a job starts or ends.
+They use the same submit path as everything else, plus smaller per-client quotas (`bridge_daily_limit` jobs, `bridge_write_limit` GitHub writes, `bridge_ask_limit` questions), because a chat agent can be prompt-injected. Put `telegram-token` and `telegram-chat` next to it to get a message when a job starts or ends. A flow sends one message when it needs you or has ended: plan ready for review, ready to merge, blocked, done or cancelled; nothing for the steps in between.
 
 ### Flows
 

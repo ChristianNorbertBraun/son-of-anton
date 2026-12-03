@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS commands (
   id INTEGER PRIMARY KEY AUTOINCREMENT, flow_id TEXT NOT NULL, kind TEXT NOT NULL, created INTEGER NOT NULL,
   taken INTEGER
 );
+CREATE TABLE IF NOT EXISTS notices (  -- chat messages sent, by the marker of the action: one per action, ever
+  marker TEXT PRIMARY KEY, ts INTEGER NOT NULL
+);
 """
 
 
@@ -178,6 +181,12 @@ class FlowDb:
     def history(self, flow_id: str) -> list[sqlite3.Row]:
         with self._conn() as c:
             return c.execute("SELECT * FROM history WHERE flow_id=? ORDER BY id", (flow_id,)).fetchall()
+
+    def claim_notice(self, marker: str) -> bool:
+        """True once per marker: the caller sends then. A crash after this sends nothing, never twice."""
+        with self._conn() as c:
+            return c.execute("INSERT OR IGNORE INTO notices (marker, ts) VALUES (?,?)",
+                             (marker, self._now())).rowcount == 1
 
     def add_command(self, flow_id: str, kind: str) -> None:
         with self._conn() as c:
