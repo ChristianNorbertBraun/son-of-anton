@@ -94,6 +94,37 @@ A flow takes an issue from label to merge in several steps, with a gate wherever
 3. A GitHub App (webhook off; Contents, Issues, Pull requests = write; no Workflows), installed only on allowed repos. Key in `~/.config/son-of-anton/app-key.pem` (mode 600). Each token is scoped to one repo and the permissions of its call: changes to a pull request get pull requests write only, except turning one back into a draft, which GitHub allows only with contents write as well.
 4. `examples/repos.toml` → `~/.config/son-of-anton/repos.toml`, fill in your values. Only `github.com` is accepted. Per repo: `checks` (`gate` must pass, `regression` must not get worse; `metric` or `metric_lines` count the problems), `protected_paths`, `allow_tools` / `deny_tools` (a mandatory deny floor can only be extended), `allowed_authors` and `trigger_label` for the issue trigger, and the `[daemon]` limits.
 
+## Who may do what: the access report
+
+With an `[access]` section Son of Anton writes a report whenever `anton serve` starts the chat bridge: which chat client
+may use which tool, with its daily limits, and which credentials stand behind the tools. An overview page of another
+service reads it, so you can see the rights of all your services in one place. `anton access` prints the same report.
+
+```toml
+[access]
+dir = "/srv/agent-access"   # an existing directory this user may write to; the file is anton.json
+```
+
+Create the directory once as root, writable for every service user but with the sticky bit, so that no user can replace
+another user's file: `sudo install -d -m 1777 /srv/agent-access`. The reader must only accept a file that belongs to the
+user it expects.
+
+The report is built from the running service, so it shows what is enforced: the clients are the ones whose token file
+is served, and their limits (`jobs_per_day`, `writes_per_day`, `questions_per_day`) are the ones the service counts
+against. It contains tool names, client names and, for each credential (the GitHub App key, the Claude token, the
+Telegram bot token), its name, its kind, whether it is there and the day it last changed. It never contains a secret, a
+path, a repository name or an id from the private config (app, installation, chat). A report that cannot be written is
+said in the log and does not stop the service.
+
+Every tool has one of four classes; every chat client sees every tool:
+
+| Class | Meaning | Tools |
+|---|---|---|
+| `own-read` | Returns only what you and the people working with you wrote | `anton_status`, `anton_list_repos`, `anton_update_check`; `anton_ask` and `anton_answer` as long as no repo allows web tools |
+| `foreign-read` | Returns text that strangers can influence | `anton_get_issue` (anyone can write an issue); `anton_ask` and `anton_answer` as soon as one repo lists `WebSearch` or `WebFetch` in `allow_tools` (the answer can then carry text from the web) |
+| `internal-write` | Changes something only your circle sees | `anton_update_apply` |
+| `outward-write` | Others can see the result, or it cannot be taken back | `anton_create_task`, `anton_update_pr`, `anton_queue_issue`, `anton_create_issue`, `anton_update_issue`, `anton_comment` (they write to public repositories), `anton_cancel` (a cancelled job of a labelled issue is reported on that public issue) |
+
 ## Updating
 
 Son of Anton updates itself from its own releases with [agent-tool-selfupdate](https://github.com/ChristianNorbertBraun/agent-tool-selfupdate), so you can improve it with itself. You publish a release on GitHub (UI or CLI) with a tag `vX.Y.Z` whose `anton/version.py` says the same; then `anton update` (or "update yourself" in the chat, via `anton_update_apply`) installs it together with the newest release of agent-tool-selfupdate that `selfupdate.toml` allows (`~=1.0`: up to the next major). A new release of the library alone is an update too.
@@ -119,6 +150,7 @@ anton serve                             # run the worker pool
 anton cancel <job-id>
 anton patch <job-id> > anton.patch       # the patch of a `proposed` job
 anton update [--check]                  # install the newest release (see Updating)
+anton access                            # print the access report: which chat client may use which tool
 anton version
 anton run --repo o/r --task "..." [--dry-run]   # one job now, no queue
 ```

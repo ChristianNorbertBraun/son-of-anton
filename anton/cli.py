@@ -1,4 +1,4 @@
-"""anton run | enqueue | ask | queue | cancel | serve | conduct | flow | dashboard | poll | patch | update | version | jobs | selftest"""
+"""anton run | enqueue | ask | queue | cancel | serve | conduct | flow | dashboard | poll | patch | update | access | version | jobs | selftest"""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +10,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import bridge, config, conductor, poller, runner, updater
+from . import access, bridge, config, conductor, poller, runner, updater
 from .events import Dispatcher
 from .flowdb import FlowDb
 from .github import GitHub
@@ -46,6 +46,43 @@ def bridge_tokens() -> dict[str, str]:
         if len(token) >= 32:
             tokens[name] = token
     return tokens
+
+
+def bridge_token_files() -> dict[str, Path]:
+    """{client name: its token file} for exactly the clients bridge_tokens() serves, for the access report."""
+    return {name: runner.CONF_DIR / CLIENTS[name] for name in bridge_tokens()}
+
+
+def bridge_service(q: Queue | None, settings: config.Settings) -> Service:
+    """The Service behind the chat bridge, with the smaller limits of each chat client."""
+    return Service(q, settings.repos, requester_limits={name: settings.daemon.bridge_daily_limit for name in CLIENTS},
+                   write_limit=settings.daemon.bridge_write_limit, ask_limit=settings.daemon.bridge_ask_limit)
+
+
+def _report(b: bridge.Bridge, svc: Service) -> dict:
+    import datetime as dt
+
+    return access.report("anton", __version__, b, bridge_token_files(), access.credentials(runner.CONF_DIR),
+                         dt.datetime.now(dt.timezone.utc), extra=access.limits(svc))
+
+
+def _publish_access(settings: config.Settings, b: bridge.Bridge, svc: Service) -> None:
+    """Write the access report when [access] asks for it. A failure is said, it never stops the service."""
+    cfg = settings.access
+    if cfg is None:
+        return
+    try:
+        access.write(_report(b, svc), cfg.dir, cfg.name)
+    except Exception as e:  # whatever goes wrong here, the service must still start
+        print(f"access report not written: {type(e).__name__}", file=sys.stderr, flush=True)
+
+
+def cmd_access(_: argparse.Namespace) -> int:
+    """Print the access report: which chat client may use which tool. Reads the config, starts nothing."""
+    settings = config.load_settings()
+    svc = bridge_service(None, settings)
+    print(json.dumps(_report(bridge.Bridge(settings, svc, None), svc), ensure_ascii=False, indent=1, sort_keys=True))
+    return 0
 
 
 def github_factory(settings: config.Settings):
@@ -145,8 +182,7 @@ def cmd_serve(a: argparse.Namespace) -> int:
           f"dry_run={dry} recovered_failed={failed} gc_removed={removed}", flush=True)
     gh_for = github_factory(settings)
     clients = bridge_tokens()
-    svc = Service(q, settings.repos, requester_limits={name: settings.daemon.bridge_daily_limit for name in CLIENTS},
-                  write_limit=settings.daemon.bridge_write_limit, ask_limit=settings.daemon.bridge_ask_limit)
+    svc = bridge_service(q, settings)
 
     def log_event(ev, row):
         print(f"{ev}: {row.id} {row.repo} -> {row.status}", flush=True)
@@ -165,7 +201,9 @@ def cmd_serve(a: argparse.Namespace) -> int:
                          daemon=True).start()
     server = None
     if clients:  # the chat bridge is opt-in: no token file, no endpoint
-        server = bridge.serve(bridge.Bridge(settings, svc, gh_for), clients, settings.daemon.bridge_port)
+        chat = bridge.Bridge(settings, svc, gh_for)
+        server = bridge.serve(chat, clients, settings.daemon.bridge_port)
+        _publish_access(settings, chat, svc)
         print(f"anton serve: chat bridge on 127.0.0.1:{settings.daemon.bridge_port} for {', '.join(clients)}",
               flush=True)
     pool.run_forever(stop)
@@ -283,7 +321,7 @@ def cmd_version(_: argparse.Namespace) -> int:
 def cmd_config_check(_: argparse.Namespace) -> int:
     """Load the real config with this code. The updater runs it with the NEW code before switching to it."""
     s = config.load_settings()
-    print(f"ok: version {__version__}, {len(s.repos)} repos")
+    print(f"ok: version {__version__}, {len(s.repos)} repos, access report {'on' if s.access else 'off'}")
     return 0
 
 
@@ -378,6 +416,7 @@ def main(argv: list[str] | None = None) -> int:
     pa = sub.add_parser("patch", help="print the patch of a proposed change")
     pa.add_argument("id")
     pa.set_defaults(fn=cmd_patch)
+    sub.add_parser("access", help="print the access report: which chat client may use which tool").set_defaults(fn=cmd_access)
     sub.add_parser("version", help="print the version").set_defaults(fn=cmd_version)
     sub.add_parser("config-check", help="load the config and exit").set_defaults(fn=cmd_config_check)
     up = sub.add_parser("update", help="install the newest release")
