@@ -85,11 +85,18 @@ class UpdateConfig:
 
 
 @dataclass(frozen=True)
+class AccessConfig:
+    dir: Path            # an existing directory the service user may write to
+    name: str = "anton"  # the file is <name>.json; a second instance needs another name
+
+
+@dataclass(frozen=True)
 class Settings:
     github: GithubConfig
     daemon: DaemonConfig
     repos: dict[str, RepoConfig]
     update: UpdateConfig | None = None  # no [update] section: `anton update` is off
+    access: AccessConfig | None = None  # no [access] section: no access report is written (see access.py)
 
 
 def _int(value, where: str, lo: int, hi: int) -> int:
@@ -264,8 +271,22 @@ def parse_update(data: dict) -> UpdateConfig | None:
     return UpdateConfig(repo, publisher)
 
 
+def parse_access(data: dict) -> AccessConfig | None:
+    a = data.get("access")
+    if a is None:
+        return None
+    if not isinstance(a, dict):
+        raise ConfigError("access: must be a table")
+    directory, name = a.get("dir"), a.get("name", "anton")
+    if not (isinstance(directory, str) and directory.startswith("/")):
+        raise ConfigError("access.dir: must be an absolute path")
+    if not (isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9-]{1,23}", name)):
+        raise ConfigError("access.name: must be 2 to 24 lowercase letters, digits and hyphens")
+    return AccessConfig(Path(directory), name)
+
+
 def parse_settings(data: dict) -> Settings:
-    return Settings(parse_github(data), parse_daemon(data), parse_repos(data), parse_update(data))
+    return Settings(parse_github(data), parse_daemon(data), parse_repos(data), parse_update(data), parse_access(data))
 
 
 def _load(path: Path) -> dict:

@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 
 from . import config, updater
-from .config import RepoConfig, Settings
+from .config import WEB_TOOLS, RepoConfig, Settings
 from .github import GitHub
 from .poller import build_task
 from .prs import PrRefused, inspect_pr
@@ -114,6 +114,23 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {}}},
 ]
 LONG_TOOLS = ("anton_get_issue", "anton_ask", "anton_answer")
+# The access class of every tool (see access.py). A new tool needs an entry; a test compares the names.
+ACCESS = {
+    "anton_ask": "own-read",                  # foreign-read as soon as a repo allows web tools, see Bridge.access
+    "anton_answer": "own-read",
+    "anton_create_task": "outward-write",     # the repositories are public: a draft PR is seen by everyone
+    "anton_update_pr": "outward-write",
+    "anton_queue_issue": "outward-write",
+    "anton_create_issue": "outward-write",
+    "anton_get_issue": "foreign-read",        # an issue's text can come from anyone
+    "anton_update_issue": "outward-write",
+    "anton_comment": "outward-write",
+    "anton_status": "own-read",
+    "anton_cancel": "outward-write",          # a cancelled job of a labelled issue is reported on that public issue
+    "anton_list_repos": "own-read",
+    "anton_update_check": "own-read",
+    "anton_update_apply": "internal-write",
+}
 
 
 class RpcError(Exception):
@@ -146,6 +163,16 @@ def one_line(text, limit: int = 120) -> str:
 class Bridge:
     def __init__(self, settings: Settings, service: Service, gh_for: Callable[[RepoConfig], GitHub]):
         self.settings, self.service, self.gh_for = settings, service, gh_for
+
+    def access(self, who: str) -> list[dict]:
+        """For the access report: every tool this client may use (each client sees all), with its group and class."""
+        web = any(tool in repo.allow_tools for repo in self.settings.repos.values() for tool in WEB_TOOLS)
+
+        def cls(name: str) -> str:
+            # with web tools an answer can carry text that strangers wrote
+            return "foreign-read" if web and name in ("anton_ask", "anton_answer") else ACCESS[name]
+
+        return [{"name": t["name"], "group": "anton", "class": cls(t["name"])} for t in TOOLS]
 
     # --- JSON-RPC -------------------------------------------------------------------------------
     def handle(self, msg: dict, who: str = REQUESTER) -> dict | None:
