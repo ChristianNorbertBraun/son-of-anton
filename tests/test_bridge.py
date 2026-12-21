@@ -64,7 +64,7 @@ class BridgeTests(unittest.TestCase):
 
     def test_unknown_protocol_version_falls_back_and_bad_requests_are_errors(self):
         r = self.b.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "1999"}})
-        self.assertEqual(r["result"]["protocolVersion"], bridge.PROTOCOL)
+        self.assertEqual(r["result"]["protocolVersion"], bridge.mcp.PROTOCOL)
         self.assertEqual(self.b.handle({"jsonrpc": "2.0", "id": 1, "method": "nope"})["error"]["code"], -32601)
         self.assertEqual(self.b.handle({"id": 1})["error"]["code"], -32600)
         self.assertEqual(self.b.handle([1])["error"]["code"], -32600)
@@ -184,7 +184,8 @@ class HttpTests(unittest.TestCase):
         return fake_http.request(self.handler, method, path, body, h)
 
     def test_server_listens_on_loopback_only(self):
-        with mock.patch.object(bridge, "ThreadingHTTPServer") as server, mock.patch.object(bridge.threading, "Thread"):
+        shared = bridge.server  # the endpoint is agent_tool_base.server
+        with mock.patch.object(shared, "Server") as server, mock.patch.object(shared.threading, "Thread"):
             bridge.serve(mock.Mock(), TOKEN, 8765)
         self.assertEqual(server.call_args.args[0], ("127.0.0.1", 8765))
 

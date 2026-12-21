@@ -18,6 +18,9 @@ class FakeConnection:
     def sendall(self, data):
         self.sent.write(data)
 
+    def settimeout(self, seconds):
+        self.timeout = seconds
+
 
 def request(handler, method="POST", path="/mcp", body=None, headers=None) -> tuple[int, bytes]:
     """One HTTP/1.1 request through `handler` (from bridge.make_handler). `body` may be bytes, None or JSON data."""

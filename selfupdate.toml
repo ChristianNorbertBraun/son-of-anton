@@ -6,4 +6,10 @@ test_timeout = 900
 
 [library]
 repo = "ChristianNorbertBraun/agent-tool-selfupdate"
-version = "~=1.0"
+version = "~=1.1"
+
+# shared with the other agent services; installed next to this package at exactly this version
+[[packages]]
+repo = "ChristianNorbertBraun/agent-tool-base"
+name = "agent_tool_base"
+version = "==1.0.0"
