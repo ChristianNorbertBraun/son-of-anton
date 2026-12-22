@@ -127,7 +127,15 @@ Every tool has one of four classes; every chat client sees every tool:
 
 ## Updating
 
-Son of Anton updates itself from its own releases with [agent-tool-selfupdate](https://github.com/ChristianNorbertBraun/agent-tool-selfupdate), so you can improve it with itself. You publish a release on GitHub (UI or CLI) with a tag `vX.Y.Z` whose `anton/version.py` says the same; then `anton update` (or "update yourself" in the chat, via `anton_update_apply`) installs it together with the newest release of agent-tool-selfupdate that `selfupdate.toml` allows (`~=1.0`: up to the next major). A new release of the library alone is an update too.
+Son of Anton updates itself from its own releases with [agent-tool-selfupdate](https://github.com/ChristianNorbertBraun/agent-tool-selfupdate), so you can improve it with itself. You publish a release on GitHub (UI or CLI) with a tag `vX.Y.Z` whose `anton/version.py` says the same; then `anton update` (or "update yourself" in the chat, via `anton_update_apply`) installs it together with the newest release of agent-tool-selfupdate that `selfupdate.toml` allows (`~=1.1`: up to the next major). A new release of the library alone is an update too.
+
+Since 0.14.0 the MCP protocol, the HTTP endpoint of the chat bridge and the access report come from [agent-tool-base](https://github.com/ChristianNorbertBraun/agent-tool-base), which the agent services share. `selfupdate.toml` names its exact version; a new version of it reaches an installation with a new release of Son of Anton. The installed updater must be agent-tool-selfupdate 1.1.0 or newer before 0.14.0 is installed; if it is not, the update is refused and `anton update --to v0.13.0` brings the new updater first.
+
+What a chat client can notice since 0.14.0: two clients may no longer share one token (the service does not start); a
+request without `Content-Length`, with `Transfer-Encoding` or with a second `Host` header is refused, as is a batch of
+more than 10 messages; a refused request ends its connection; `PUT`, `PATCH`, `HEAD` and `OPTIONS` get 405 like
+`GET`; a client that sends nothing for 30 seconds is dropped; a tool call whose `arguments` are not an object is
+"invalid params" (an empty list or `null` still means no arguments).
 
 1. Only releases published **by the login in `[update] publisher`**, no drafts, no pre-releases, newer than the running version (no downgrades). Nothing Anton or the chat agents do can publish one; to be sure, restrict tag creation of `v*` to yourself in a GitHub ruleset.
 2. Both archives are unpacked next to the old version (`~/releases/<version>+u<library>`, plain files only). The library's and Anton's tests run in the sandbox, the new updater must still find the releases (probe), and the new code must read your real config (`anton config-check`).
@@ -155,10 +163,10 @@ anton version
 anton run --repo o/r --task "..." [--dry-run]   # one job now, no queue
 ```
 
-Tests: `python3 -m unittest discover -s tests`. The tests of the update adapter need agent-tool-selfupdate next to the package (it is in `.gitignore`); without it they are skipped. Fetch it with:
+Tests: `python3 -m unittest discover -s tests`. Two shared packages must sit next to `anton/` (both in `.gitignore`, an installation puts them there): agent-tool-base, which the chat bridge imports, and agent-tool-selfupdate, which the update adapter's tests need. Fetch the versions `selfupdate.toml` names with:
 
 ```
-d=$(mktemp -d) && curl -fsSL https://github.com/ChristianNorbertBraun/agent-tool-selfupdate/archive/refs/tags/v1.0.0.tar.gz | tar xz -C "$d" --strip-components=1
+d=$(mktemp -d) && curl -fsSL https://github.com/ChristianNorbertBraun/agent-tool-selfupdate/archive/refs/tags/v1.1.0.tar.gz | tar xz -C "$d" --strip-components=1
 PYTHONPATH="$d" python3 -m agent_tool_selfupdate fetch --publisher ChristianNorbertBraun --into .
 ```
 

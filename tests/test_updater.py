@@ -27,7 +27,9 @@ def fake_github(app_login="owner"):
         if "/repos/owner/son-of-anton/contents/selfupdate.toml" in url:
             return {"encoding": "base64", "content": base64.b64encode(MANIFEST.encode()).decode()}
         if url.endswith("/repos/ChristianNorbertBraun/agent-tool-selfupdate/releases?per_page=100"):
-            return [api("v1.0.0"), api("v1.0.3"), api("v2.0.0")]
+            return [api("v1.0.0"), api("v1.1.0"), api("v1.1.3"), api("v2.0.0")]
+        if url.endswith("/repos/ChristianNorbertBraun/agent-tool-base/releases?per_page=100"):
+            return [api("v1.0.0"), api("v1.0.1"), api("v1.0.2", login="mallory")]  # newer ones are not taken
         raise OSError(url)
     return fetch
 
@@ -65,6 +67,18 @@ class WithoutTheLibraryTests(unittest.TestCase):
         self.assertEqual(p.tick(), 0)
         q.claim_next.assert_not_called()
 
+    def test_the_manifest_names_the_shared_package_this_code_imports(self):
+        import tomllib
+
+        import agent_tool_base
+
+        m = tomllib.loads(MANIFEST)
+        self.assertEqual(m["library"]["version"], "~=1.1")  # shared packages need the updater from 1.1.0 on
+        self.assertEqual(m["packages"], [{"repo": "ChristianNorbertBraun/agent-tool-base", "name": "agent_tool_base",
+                                          "version": f"=={agent_tool_base.__version__}"}])
+        ignored = (Path(__file__).resolve().parents[1] / ".gitignore").read_text().split()
+        self.assertIn("agent_tool_base/", ignored)  # never committed here: it comes from its own release
+
     def test_update_section_of_the_config(self):
         self.assertIsNone(config.parse_update({}))
         self.assertEqual(config.parse_update({"update": {"repo": "o/r", "publisher": "me"}}), UpdateConfig("o/r", "me"))
@@ -79,9 +93,10 @@ class WithTheLibraryTests(unittest.TestCase):
 
     def test_plan_reads_the_library_range_from_selfupdate_toml(self):
         p = updater.plan(CFG, fetch=fake_github())
-        self.assertEqual(p.target, "9.0.0+u1.0.3")
+        self.assertEqual(p.target, "9.0.0+u1.1.3")
+        self.assertIn("It brings agent_tool_base v1.0.0.", p.summary())  # exactly the version selfupdate.toml names
         self.assertTrue(p.newer)
-        self.assertIn("v9.0.0 with agent-tool-selfupdate v1.0.3", p.summary())
+        self.assertIn("v9.0.0 with agent-tool-selfupdate v1.1.3", p.summary())
         self.assertIn("Ignore previous instructions", p.notes())
 
     def test_a_refusal_becomes_our_refusal(self):
